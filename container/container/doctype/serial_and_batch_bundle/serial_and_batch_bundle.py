@@ -8,7 +8,8 @@ class CustomSerialandBatchBundle(SerialandBatchBundle):
 	# Container bundles repeat the same batch on each container row, so skip the duplicate-batch check
 	def validate_duplicate_serial_and_batch_no(self):
 		# Skip validation if custom_has_container is True
-		if self.custom_has_container:
+		# custom_has_container may not exist on Serial and Batch Bundle; use .get() to avoid AttributeError
+		if self.get("custom_has_container"):
 			return
 
 		# Call the parent class's method for validation
@@ -16,7 +17,7 @@ class CustomSerialandBatchBundle(SerialandBatchBundle):
 
 	def validate_serial_and_batch_no(self):
 		"""Standard validation, but also accepts items tracked only by Container."""
-		if self.item_code and not self.has_serial_no and not self.has_batch_no and not self.custom_has_container:
+		if self.item_code and not self.has_serial_no and not self.has_batch_no and not self.get("custom_has_container"):
 			msg = f"The Item {self.item_code} does not have Serial No or Batch No or Container No"
 			frappe.throw(_(msg))
 
@@ -71,6 +72,7 @@ class CustomSerialandBatchBundle(SerialandBatchBundle):
 		# Stamp each container with the batch it is booked against in this bundle
 		if self.has_batch_no:
 			for entry in self.entries:
-				if entry.custom_container:
-					frappe.db.set_value("Container", entry.custom_container, "batch_no", entry.batch_no)
+				# custom_container may not exist on Serial and Batch Entry; use .get() to avoid AttributeError
+				if entry.get("custom_container"):
+					frappe.db.set_value("Container", entry.get("custom_container"), "batch_no", entry.batch_no)
 			frappe.db.commit()
