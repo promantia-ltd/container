@@ -3,16 +3,22 @@ frappe.ui.form.on('Work Order', {
 		// Release all container reservations held by this submitted Work Order
 		if(frm.doc.docstatus==1){
 			frm.add_custom_button('Unreserve Stock', function(){
-				frappe.call({
-					method:"container.container.doctype.work_order.work_order.unreserve_stock",
-					args:{
-						work_order:frm.doc.name
-					},
-					async:false,
-					callback: function(r){
-
+				frappe.confirm(
+					__("This will release all container reservations of Work Order {0} and cancel its Material Transfer entries. Are you sure you want to continue?", [frm.doc.name.bold()]),
+					function(){
+						frappe.call({
+							method:"container.container.doctype.work_order.work_order.unreserve_stock",
+							args:{
+								work_order:frm.doc.name
+							},
+							freeze:true,
+							freeze_message:__("Unreserving stock..."),
+							callback: function(){
+								frm.reload_doc();
+							}
+						})
 					}
-				})
+				)
 			})
 		}
 		// Rebuild the reserved-containers table: delete existing rows, then regenerate from Stock Details
