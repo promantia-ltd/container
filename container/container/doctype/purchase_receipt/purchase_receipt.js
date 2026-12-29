@@ -337,6 +337,10 @@ function show_container_dialog(frm) {
             let item_code = ref_row ? ref_row.item_code : pr_item_name;
             let line_no = ref_row ? ref_row.pr_item_line : '';
 
+            // Round both to 3 decimal places for safe comparison
+            total = Math.round(total * 1e3) / 1e3;
+            accepted = Math.round(accepted * 1e3) / 1e3;
+
             if (total > accepted) {
                 frappe.throw(`Qty exceeded for ${item_code} (Line ${line_no}): Containers=${total}, Accepted=${accepted}`);
                 return false;

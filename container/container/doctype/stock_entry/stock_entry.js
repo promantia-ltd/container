@@ -672,23 +672,6 @@ frappe.ui.form.on('Stock Entry', {
 																	}
 																});
 
-																// Fetch required_qty recorded per container set from the original
-																// Material Transfer entry, so we copy it directly instead of
-																// re-deriving it with the generic even-split formula.
-																let transfer_required_qtys = [];
-																frappe.call({
-																	method:
-																		'container.container.doctype.stock_entry.stock_entry.get_transfer_item_required_qty',
-																	args: {
-																		work_order: frm.doc.work_order,
-																		item_code: detail.item_code
-																	},
-																	async: false,
-																	callback: function(r) {
-																		transfer_required_qtys = r.message || [];
-																	}
-																});
-
 																for (let i = 0; i < no_of_inputs; i++) {
 																	// Pick the next warehouse from the transfer that has not been used yet.
 																	// warehouse_list persists across BOM rows so each warehouse is used only once,
@@ -697,7 +680,10 @@ frappe.ui.form.on('Stock Entry', {
 																		return !warehouse_list.includes(t.warehouse);
 																	});
 																	target_warehouse = transfer_item ? transfer_item.warehouse : w.wip_warehouse;
-																	let transfer_qty = transfer_item ? transfer_item.qty : ((total_qty / c.quantity) * frm.doc.fg_completed_qty) / no_of_inputs;
+																	// Required qty per input comes from the BOM: (BOM stock qty / BOM quantity)
+																	// x finished qty of this entry / no of inputs. Using the entry's finished qty
+																	// (not the Work Order qty) keeps partial Manufacture entries correct.
+																	let bom_qty = flt(((total_qty / c.quantity) * frm.doc.fg_completed_qty) / no_of_inputs, 4);
 																	if (target_warehouse !== w.wip_warehouse) {
 																		warehouse_list.push(target_warehouse);
 																	}
@@ -708,10 +694,11 @@ frappe.ui.form.on('Stock Entry', {
 																		args: {
 																			item: detail.item_code,
 																			warehouse: target_warehouse,
-																			qty: transfer_qty,
+																			qty: bom_qty,
 																			work_order: frm.doc.work_order,
 																			container_used: container_used,
-																			uom: detail.uom
+																			// bom_qty is in stock UOM, so convert with the stock UOM (factor 1)
+																			uom: detail.stock_uom
 																		},
 																		async: false,
 																		callback: function(r) {
@@ -731,26 +718,10 @@ frappe.ui.form.on('Stock Entry', {
 																			) {
 																				container_used.push(r.message[0]);
 																			
-																				// Match required_qty to the containers actually assigned to this
-																				// row, as recorded against those same containers in the original
-																				// Material Transfer entry, instead of re-deriving it generically.
-																				let matched_required_qty = 0;
-																				let matched_any = false;
-																				for (let k = transfer_required_qtys.length - 1; k >= 0; k--) {
-																					let entry_containers = (transfer_required_qtys[k].containers || '')
-																						.split(',')
-																						.map(function(x) { return x.trim(); })
-																						.filter(Boolean);
-																					let overlaps = r.message[0].some(function(cn) {
-																						return entry_containers.includes(String(cn));
-																					});
-																					if (overlaps) {
-																						matched_required_qty += transfer_required_qtys[k].required_qty;
-																						matched_any = true;
-																						transfer_required_qtys.splice(k, 1);
-																					}
-																				}
-																				let row_qty = matched_any ? matched_required_qty : transfer_qty;
+																				// Row qty = BOM required qty for this input. get_item_container_no spreads it
+																				// over every container reserved in this input (r.message[3] = qty per container),
+																				// including containers already in the machine that are not on any transfer row.
+																				let row_qty = bom_qty;
 																			
 																				let container_no = '';
 																				let available_qty_use = '';
@@ -796,8 +767,8 @@ frappe.ui.form.on('Stock Entry', {
 																				child.s_warehouse = target_warehouse;
 																				child.item_code = detail.item_code;
 																				child.item_name = detail.item_name;
-																				child.required_qty = transfer_qty;
-																				child.qty = transfer_qty;
+																				child.required_qty = bom_qty;
+																				child.qty = bom_qty;
 																				child.basic_rate = detail.rate;
 																				child.uom = detail.stock_uom;
 																				child.conversion_factor =

@@ -12,6 +12,9 @@ class FinishedGoodError(frappe.ValidationError):
 	pass
 class ContainersNotAssigned(Exception):
 	pass
+class ContainerQtyMismatch(Exception):
+	pass
+
 class LessQtyInContainers(Exception):
 	pass
 
@@ -318,7 +321,19 @@ def before_submit(doc, method):
                         if flt(item.required_qty, 3) > flt(total_available_qty, 3):
                             raise LessQtyInContainers(f'Assigned containers have less quantity than required quantity at row {item.idx}')
 
-    except (ContainersNotAssigned, LessQtyInContainers) as e:
+                        # Every container on the row must be consumed by the row qty. If the row qty is
+                        # lower than the qty planned per container, the balance silently stays in stock.
+                        if doc.work_order and item.available_qty_use and partially_reserved():
+                            qty_to_use = sum(flt(value, precision) for value in str(item.available_qty_use).split(',') if value.strip())
+                            row_stock_qty = flt(item.transfer_qty, precision)
+                            if abs(row_stock_qty - qty_to_use) > 0.01:
+                                raise ContainerQtyMismatch(
+                                    f'Row {item.idx} ({item.item_code}, {item.s_warehouse}): qty {row_stock_qty} {item.stock_uom} '
+                                    f'does not match the {flt(qty_to_use, precision)} {item.stock_uom} assigned on containers {item.containers.rstrip(",")}. '
+                                    'Every assigned container must be consumed; please refresh the items or correct the qty.'
+                                )
+
+    except (ContainersNotAssigned, LessQtyInContainers, ContainerQtyMismatch) as e:
         frappe.throw(str(e))
 
 
